@@ -26,7 +26,7 @@ ENV TERM=xterm
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt -y update && \
-  apt -y install libldap2 procps wget
+  apt -y install libldap2 procps wget libnss-extrausers
 
 COPY entrypoint.sh /
 COPY LsiSASH /
@@ -40,6 +40,8 @@ RUN apt -y install ./LSA_lib_utils2-9.00-1_amd64.deb && \
 	chmod +x ./RunDEB.sh && \
 	bash install_deb.sh -s $WEB_PORT $LSA_PORT 2 && \
 	cp /LsiSASH /etc/init.d/LsiSASH && \
+	# Web UI accounts are read from /var/lib/extrausers (written by the entrypoint), so /etc never changes at runtime
+	sed -i -e 's/^passwd:.*/passwd: files extrausers/' -e 's/^shadow:.*/shadow: extrausers files/' /etc/nsswitch.conf && \
 	mkdir -p /usr/local/var/log/ && \
 	touch /usr/local/var/log/slpd.log && \
 	mv /opt/lsi/LSIStorageAuthority /opt/lsi/backup && \
@@ -50,5 +52,5 @@ RUN apt -y install ./LSA_lib_utils2-9.00-1_amd64.deb && \
 	rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 WORKDIR /
-HEALTHCHECK CMD wget --spider -q http://localhost:$WEB_PORT 1>/dev/null || exit 1
+HEALTHCHECK --start-period=60s CMD wget --spider -q http://localhost:$WEB_PORT 1>/dev/null || exit 1
 ENTRYPOINT ["/entrypoint.sh"]

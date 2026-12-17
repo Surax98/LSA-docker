@@ -6,31 +6,50 @@ LSA_port=$LSA_PORT # Run script will set the LSA control port to the value of LS
 # $ADD_USERS_RW List of RW users in space seperated username:password format
 # $ADD_USERS_RO List of RO users in space seperated username:password format
 
-# Function to create webUI passwords
+# Web UI accounts are written to libnss-extrausers files instead of /etc, so no useradd/chpasswd:
+# this works with a read-only root filesystem and with cap_drop: ALL. Rebuilt from the env on every start.
+USERS_DIR=/var/lib/extrausers
+NEXT_UID=2000
+
+# $1 = password; prints a SHA-512 crypt hash with a random salt
+hash_password () {
+  perl -e 'print crypt($ARGV[0], $ARGV[1])' "$1" "\$6\$$(head -c 12 /dev/urandom | base64 | tr '+' '.')\$"
+}
+
 # $1 = Unparsed, individual user in username:password
-# $2 = Group to add user to; root for RW, users for RO
+# $2 = Primary group id: 0 (root) for RW, 100 (users) for RO, matching LSA's full/readonly access groups
 add_user () {
-  if ! id -u $1 &>/dev/null; then
-    USR=$(echo "$1" | cut -d ':' -f 1)
-    useradd -G "$2" "$USR"
-    echo "$1" | chpasswd
+  local name="${1%%:*}"
+  if [[ "$1" != *:* || -z "$name" ]]; then
+    echo "Skipping malformed user entry, expected username:password" >&2
+    return
   fi
+  echo "$name:x:$NEXT_UID:$2::/nonexistent:/usr/sbin/nologin" >> "$USERS_DIR/passwd"
+  echo "$name:$(hash_password "${1#*:}")::0:99999:7:::" >> "$USERS_DIR/shadow"
+  NEXT_UID=$((NEXT_UID + 1))
 }
 
 # Copies LSA files in case user mounted empty dir to server dir to svae config files
 mkdir -p /opt/lsi/LSIStorageAuthority/conf/
 cp -r --update=none /opt/lsi/backup/* /opt/lsi/LSIStorageAuthority/
 
-if [[ ! -z "$ROOT_PASSWORD" ]] ; then
-	echo "root:$ROOT_PASSWORD" | chpasswd
+mkdir -p "$USERS_DIR"
+: > "$USERS_DIR/passwd"
+: > "$USERS_DIR/shadow"
+chmod 644 "$USERS_DIR/passwd"
+chmod 600 "$USERS_DIR/shadow"
+
+# root itself stays in /etc/passwd; its password comes from extrausers, which is searched first for shadow
+if [[ -n "$ROOT_PASSWORD" ]] ; then
+	echo "root:$(hash_password "$ROOT_PASSWORD")::0:99999:7:::" >> "$USERS_DIR/shadow"
 fi
 
 for USR in ${ADD_USERS_RW[@]} ; do
-	add_user "$USR" "root"
+	add_user "$USR" 0
 done
 
 for USR in ${ADD_USERS_RO[@]} ; do
-	add_user "$USR" "users"
+	add_user "$USR" 100
 done
 
 # exec so docker stop signals reach the service instead of a PID-1 bash that ignores them

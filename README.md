@@ -47,6 +47,29 @@ services:
     image: mecjay12/lsa
 ```
 
+### Read-only Root Filesystem
+
+The container can run with `read_only: true` if these paths get a tmpfs. LSA's files are copied from the image into `/opt/lsi/LSIStorageAuthority` on every start (about 60 MB of RAM), so that one needs `exec`:
+
+```
+    read_only: true
+    tmpfs:
+      - /opt/lsi/LSIStorageAuthority:exec
+      - /var/lib/extrausers
+      - /usr/local/var/log
+```
+
+The `conf` and `logs` volumes are mounted on top of the tmpfs as usual.
+
+### Health Check
+
+The image has a built-in health check that probes the web UI on `$WEB_PORT` after a 60s start period. If you override it in compose, write `$$WEB_PORT` so the variable is expanded inside the container at runtime and not baked in by compose:
+
+```
+    healthcheck:
+      test: wget -q --spider http://localhost:$$WEB_PORT || exit 1
+```
+
 ### Command Reference
 
 <table>
