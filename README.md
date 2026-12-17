@@ -4,6 +4,8 @@ LSI Storage Authority (LSA) is the successor to MegaRaid Storage Manager (MSM) f
 ## Using the Container
 ### Docker Run
 
+Only pass the `--device` lines for nodes that exist on your host: `mpt2ctl` for older cards in IT mode, `mpt3ctl` for newer cards in IT mode, and `megaraid_sas_ioctl_node` for cards in RAID mode. Docker refuses to start if a listed device is missing.
+
 ```
 docker run \
 	--detach \
@@ -16,9 +18,9 @@ docker run \
 	--env ROOT_PASSWORD="password" \
 	--env ADD_USERS_RW="readWriteUser:password user2:password" \
 	--env ADD_USERS_RO="readOnlyUser:password" \
-    --device /dev/mpt2ctl:/dev/mpt2ctl \									# Older devices in IT mode
-    --device /dev/mpt3ctl:/dev/mpt3ctl \									# Newer devices in IT mode
-    --device /dev/megaraid_sas_ioctl_node:/dev/megaraid_sas_ioctl_node \    # Devices in RAID mode
+	--device /dev/mpt2ctl:/dev/mpt2ctl \
+	--device /dev/mpt3ctl:/dev/mpt3ctl \
+	--device /dev/megaraid_sas_ioctl_node:/dev/megaraid_sas_ioctl_node \
 	mecjay12/lsa
 ```
 
@@ -40,12 +42,29 @@ services:
       - ROOT_PASSWORD=password
       - ADD_USERS_RW=readWriteUser:password user2:password
       - ADD_USERS_RO=readOnlyUser:password
-	devices:
-      - /dev/mpt2ctl:/dev/mpt2ctl  									# Older devices in IT mode
-      - /dev/mpt3ctl:/dev/mpt3ctl  									# Newer devices in IT mode
+    devices:
+      - /dev/mpt2ctl:/dev/mpt2ctl                                   # Older devices in IT mode
+      - /dev/mpt3ctl:/dev/mpt3ctl                                   # Newer devices in IT mode
       - /dev/megaraid_sas_ioctl_node:/dev/megaraid_sas_ioctl_node   # Devices in RAID mode
     image: mecjay12/lsa
 ```
+
+### Running Unprivileged
+
+`--privileged` is not needed. Pass only the device nodes of your card (see above). Cards in RAID mode also need `SYS_ADMIN`, because the `megaraid_sas` driver checks for it when the ioctl node is opened. Cards in IT mode have been reported to work with only the `--device` lines.
+
+All other capabilities can be dropped. Web UI accounts are written to `/var/lib/extrausers` (libnss-extrausers) instead of being created with `useradd`, so no extra capabilities are needed for them:
+
+```
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - no-new-privileges:true
+```
+
+With `cap_drop: ALL`, root inside the container can no longer write to host folders owned by another user. Either make the folders mounted on `conf` and `logs` owned by root (the default when Docker creates them), or also add `DAC_OVERRIDE` to `cap_add`. Otherwise the container stops at startup with an error naming the folder.
 
 ### Read-only Root Filesystem
 
@@ -122,7 +141,7 @@ The image has a built-in health check that probes the web UI on `$WEB_PORT` afte
 			<th rowspan=2>Opens the port for the web interface. The default is 2463.</th>
 		</tr>
 		<tr>
-			<th align=left><pre>ports:<br>- 2464:2463</pre></th>
+			<th align=left><pre>ports:<br>- 2463:2463</pre></th>
 		</tr>
 		<tr>
 			<th align=left><pre>--publish 9000:9000</pre></th>
@@ -165,9 +184,6 @@ The image has a built-in health check that probes the web UI on `$WEB_PORT` afte
 			<th align=left><pre>environment:<br>- ADD_USERS_RO=<br>readOnlyUser:password</pre></th>
 		</tr>
 		<tr>
-			<th align=left><pre>environment:<br>- ADD_USERS_RW=<br>readWriteUser:password user2:password</pre></th>
-		</tr>
-		<tr>
 			<th align=left><pre>--device /dev/mpt2ctl:/dev/mpt2ctl</pre></th>
 			<th rowspan=2>Optional</th>
 			<th rowspan=2>Required to grant access from the container to older devices in IT mode</th>
@@ -183,11 +199,6 @@ The image has a built-in health check that probes the web UI on `$WEB_PORT` afte
 		<tr>
 			<th align=left><pre>devices:<br>- /dev/mpt3ctl:/dev/mpt3ctl</pre></th>
 		</tr>
-		<tr>
-			<th align=left><pre>mecjay12/lsa</pre></th>
-			<th rowspan=2>All</th>
-			<th rowspan=2>Pulls the latest stable version of this container.</th>
-		</tr> 
 		<tr>
 			<th align=left><pre>--device /dev/megaraid_sas_ioctl_node:/dev/megaraid_sas_ioctl_node</pre></th>
 			<th rowspan=2>Optional</th>

@@ -30,7 +30,16 @@ add_user () {
 }
 
 # Copies LSA files in case user mounted empty dir to server dir to svae config files
-mkdir -p /opt/lsi/LSIStorageAuthority/conf/
+mkdir -p /opt/lsi/LSIStorageAuthority/conf/ /opt/lsi/LSIStorageAuthority/logs/
+
+# Fail clearly instead of LSA's bare FAILED: with cap_drop: ALL, root cannot write to host folders owned by another user
+for DIR in conf logs ; do
+	if ! touch "/opt/lsi/LSIStorageAuthority/$DIR/.write-test" 2>/dev/null ; then
+		echo "ERROR: /opt/lsi/LSIStorageAuthority/$DIR is not writable. If you use cap_drop: ALL, make the mounted host folder owned by root or add the DAC_OVERRIDE capability." >&2
+		exit 1
+	fi
+	rm -f "/opt/lsi/LSIStorageAuthority/$DIR/.write-test"
+done
 cp -r --update=none /opt/lsi/backup/* /opt/lsi/LSIStorageAuthority/
 
 mkdir -p "$USERS_DIR"
